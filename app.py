@@ -1,12 +1,10 @@
+
 import streamlit as st
 import pandas as pd
-
-# =====================================
-# KONFIGURASI HALAMAN
-# =====================================
+import re
 
 st.set_page_config(
-    page_title="Sistem Pakar Backward Chaining",
+    page_title="Sistem Pakar Kemandirian Anak ASD",
     page_icon="🧩",
     layout="wide"
 )
@@ -18,9 +16,9 @@ st.set_page_config(
 
 def load_css():
     try:
-        with open("style.css") as f:
+        with open("style.css", "r", encoding="utf-8") as file:
             st.markdown(
-                f"<style>{f.read()}</style>",
+                f"<style>{file.read()}</style>",
                 unsafe_allow_html=True
             )
     except FileNotFoundError:
@@ -47,10 +45,10 @@ st.divider()
 
 
 # =====================================
-# DATA TAHAPAN AKTIVITAS
+# DATA AKTIVITAS DAN TAHAPAN
 # =====================================
 
-daftar_tahapan = {
+data_aktivitas = {
     "Eating": [
         ("A01", "Washing hands"),
         ("A02", "Picking up a plate and spoon"),
@@ -108,60 +106,51 @@ daftar_tahapan = {
 def load_rules():
 
     aturan = {
-        "Eating": pd.read_excel(
-            "Basis_Aturan_Eating.xlsx", header=1
-        ),
-
-        "Drinking": pd.read_excel(
-            "Basis_Aturan_Drinking.xlsx", header=1
-        ),
-
-        "Brushing Teeth": pd.read_excel(
-            "Basis_Aturan_Brushing_Teeth.xlsx", header=1
-        ),
-
-        "Dressing": pd.read_excel(
-            "Basis_Aturan_Dressing.xlsx", header=1
-        ),
-
-        "Taking Off Clothes": pd.read_excel(
-            "Basis_Aturan_Taking_Off_Clothes.xlsx", header=1
-        )
+        "Eating": pd.read_excel("Basis_Aturan_Eating.xlsx"),
+        "Drinking": pd.read_excel("Basis_Aturan_Drinking.xlsx"),
+        "Brushing Teeth": pd.read_excel("Basis_Aturan_Brushing_Teeth.xlsx"),
+        "Dressing": pd.read_excel("Basis_Aturan_Dressing.xlsx"),
+        "Taking Off Clothes": pd.read_excel("Basis_Aturan_Taking_Off_Clothes.xlsx")
     }
 
     for nama in aturan:
+        aturan[nama] = aturan[nama].dropna(how="all")
+        aturan[nama].columns = aturan[nama].columns.astype(str).str.strip()
 
-        aturan[nama] = aturan[nama].loc[
-            :,
-            ~aturan[nama].columns.astype(str).str.startswith("Unnamed")
-        ]
-
-        aturan[nama] = aturan[nama].dropna(
-            axis=1, how="all"
-        )
-
-    # Penyesuaian aturan Z7 sesuai notebook
-    aturan["Eating"].loc[
-        aturan["Eating"]["Kode Aturan"] == "Z7",
-        "Kesimpulan (THEN)"
-    ] = "Finished Eating = TRUE"
+    # Penyesuaian kesimpulan aturan Z7 pada Eating
+    if "Kode Aturan" in aturan["Eating"].columns:
+        aturan["Eating"].loc[
+            aturan["Eating"]["Kode Aturan"].astype(str).str.strip() == "Z7",
+            "Kesimpulan (THEN)"
+        ] = "Finished Eating = TRUE"
 
     return aturan
 
 
+try:
+    basis_aturan = load_rules()
+
+except Exception as e:
+    st.error(f"Gagal memuat basis aturan: {e}")
+    st.stop()
+
+
 # =====================================
-# FUNGSI BACKWARD CHAINING
+# MEMBERSIHKAN TEKS
 # =====================================
 
 def bersihkan_teks(teks):
 
-    return (
-        str(teks)
-        .replace(" = TRUE", "")
-        .replace("*", "")
-        .strip()
-    )
+    teks = str(teks).strip()
+    teks = teks.replace(" = TRUE", "")
+    teks = teks.replace("*", "")
 
+    return teks.strip()
+
+
+# =====================================
+# BACKWARD CHAINING
+# =====================================
 
 def backward_chaining(tujuan, fakta_awal, basis_aturan):
 
@@ -179,18 +168,14 @@ def backward_chaining(tujuan, fakta_awal, basis_aturan):
         jalur_baru.add(goal)
 
         aturan_cocok = basis_aturan[
-            basis_aturan["Kesimpulan (THEN)"].apply(
-                bersihkan_teks
-            ) == goal
+            basis_aturan["Kesimpulan (THEN)"].apply(bersihkan_teks) == goal
         ]
 
         for _, aturan in aturan_cocok.iterrows():
 
             kondisi = [
                 bersihkan_teks(item)
-                for item in str(
-                    aturan["Kondisi (IF)"]
-                ).split(" AND ")
+                for item in str(aturan["Kondisi (IF)"]).split(" AND ")
             ]
 
             fakta_cabang = fakta.copy()
@@ -216,10 +201,7 @@ def backward_chaining(tujuan, fakta_awal, basis_aturan):
 
                 fakta_cabang.add(goal)
 
-                kode = str(
-                    aturan["Kode Aturan"]
-                ).strip()
-
+                kode = str(aturan["Kode Aturan"]).strip()
                 aturan_cabang.append(kode)
 
                 return True, fakta_cabang, aturan_cabang
@@ -232,33 +214,13 @@ def backward_chaining(tujuan, fakta_awal, basis_aturan):
         set()
     )
 
-    aturan_digunakan = list(
-        dict.fromkeys(aturan_digunakan)
-    )
+    aturan_digunakan = list(dict.fromkeys(aturan_digunakan))
 
     return berhasil, aturan_digunakan
 
 
 # =====================================
-# FUNGSI PERSENTASE BANTUAN
-# =====================================
-
-def hitung_persentase_prompt(jawaban):
-
-    total = len(jawaban)
-
-    if total == 0:
-        return 0, 0, 0
-
-    physical = jawaban.count("Physical") / total * 100
-    gestural = jawaban.count("Gestural") / total * 100
-    verbal = jawaban.count("Verbal") / total * 100
-
-    return physical, gestural, verbal
-
-
-# =====================================
-# FUNGSI KLASIFIKASI
+# FUNGSI KLASIFIKASI KEMANDIRIAN
 # =====================================
 
 def klasifikasi_kemandirian(physical, gestural, verbal):
@@ -268,9 +230,7 @@ def klasifikasi_kemandirian(physical, gestural, verbal):
     if physical > 70:
         hasil.append("TO1")
 
-    if gestural >= 70 or (
-        physical <= 70 and verbal <= 70
-    ):
+    if gestural >= 70 or (physical <= 70 and verbal <= 70):
         hasil.append("TO2")
 
     if verbal > 70:
@@ -279,7 +239,11 @@ def klasifikasi_kemandirian(physical, gestural, verbal):
     return hasil
 
 
-nama_klasifikasi = {
+# =====================================
+# KETERANGAN KLASIFIKASI
+# =====================================
+
+keterangan_klasifikasi = {
     "TO1": "Mandiri",
     "TO2": "Mandiri Sebagian",
     "TO3": "Bergantung pada Bantuan"
@@ -287,39 +251,29 @@ nama_klasifikasi = {
 
 
 # =====================================
-# MEMUAT DATA ATURAN
+# INPUT DATA AKTIVITAS
 # =====================================
 
-try:
-    basis_aturan = load_rules()
+st.header("Input Data Aktivitas")
 
-except Exception as e:
-    st.error(
-        "Gagal memuat file Excel basis aturan. "
-        "Pastikan semua file Excel sudah diunggah."
-    )
-    st.code(str(e))
-    st.stop()
-
-
-# =====================================
-# INPUT AKTIVITAS
-# =====================================
-
-st.header("Kuesioner Aktivitas")
-
-nama_aktivitas = st.selectbox(
-    "Pilih aktivitas:",
-    list(daftar_tahapan.keys())
+aktivitas = st.selectbox(
+    "Pilih Aktivitas",
+    list(data_aktivitas.keys())
 )
 
 st.write(
-    "Pilih jenis bantuan yang dibutuhkan "
-    "pada setiap tahapan."
+    "Pilih jenis bantuan yang diberikan pada setiap tahapan aktivitas."
 )
 
+st.divider()
+
+
+# =====================================
+# INPUT JENIS BANTUAN
+# =====================================
+
 fakta_input = []
-jawaban_prompt = []
+jawaban_prompt = {}
 
 pilihan_bantuan = [
     "Tidak diisi",
@@ -328,167 +282,150 @@ pilihan_bantuan = [
     "Verbal"
 ]
 
-for nomor, (kode, nama) in enumerate(
-    daftar_tahapan[nama_aktivitas], start=1
-):
+for kode, nama_tahapan in data_aktivitas[aktivitas]:
 
-    st.markdown(f"**{nomor}. {nama}**")
+    st.markdown(f"**{kode} - {nama_tahapan}**")
 
-    bantuan = st.radio(
-        "Jenis bantuan:",
+    pilihan = st.radio(
+        "Pilih jenis bantuan:",
         pilihan_bantuan,
-        index=0,
-        key=f"bantuan_{kode}",
-        horizontal=False
+        horizontal=True,
+        key=f"prompt_{kode}",
+        label_visibility="collapsed"
     )
 
-    if bantuan != "Tidak diisi":
+    if pilihan != "Tidak diisi":
+
         fakta_input.append(kode)
-        jawaban_prompt.append(bantuan)
+        jawaban_prompt[kode] = pilihan
 
     st.divider()
 
 
 # =====================================
-# PROSES BACKWARD CHAINING
+# PROSES SISTEM PAKAR
 # =====================================
 
-if st.button(
-    "Proses Klasifikasi",
-    type="primary",
-    use_container_width=True
-):
+if st.button("Proses Klasifikasi", use_container_width=True):
 
-    if not jawaban_prompt:
+    if len(jawaban_prompt) == 0:
 
-        st.warning(
-            "Silakan isi minimal satu jenis bantuan "
-            "pada tahapan aktivitas."
-        )
+        st.warning("Silakan isi minimal satu tahapan aktivitas.")
 
     else:
 
-        tujuan = "Displaying Classification Result"
+        aturan_aktivitas = basis_aturan[aktivitas]
 
         berhasil, aturan_digunakan = backward_chaining(
-            tujuan,
+            "Displaying Classification Result",
             fakta_input,
-            basis_aturan[nama_aktivitas]
-        )
-
-        physical, gestural, verbal = (
-            hitung_persentase_prompt(jawaban_prompt)
+            aturan_aktivitas
         )
 
         st.header("Hasil Klasifikasi")
 
         if berhasil:
 
-            hasil = klasifikasi_kemandirian(
-                physical,
-                gestural,
-                verbal
+            st.success("Tujuan berhasil dibuktikan menggunakan Backward Chaining.")
+
+            # =====================================
+            # MENGHITUNG PERSENTASE BANTUAN
+            # =====================================
+
+            total_jawaban = len(jawaban_prompt)
+
+            jumlah_physical = list(jawaban_prompt.values()).count("Physical")
+            jumlah_gestural = list(jawaban_prompt.values()).count("Gestural")
+            jumlah_verbal = list(jawaban_prompt.values()).count("Verbal")
+
+            persentase_physical = (
+                jumlah_physical / total_jawaban
+            ) * 100
+
+            persentase_gestural = (
+                jumlah_gestural / total_jawaban
+            ) * 100
+
+            persentase_verbal = (
+                jumlah_verbal / total_jawaban
+            ) * 100
+
+            # =====================================
+            # KLASIFIKASI KEMANDIRIAN
+            # =====================================
+
+            hasil_klasifikasi = klasifikasi_kemandirian(
+                persentase_physical,
+                persentase_gestural,
+                persentase_verbal
             )
 
-            st.success(
-                "Tujuan berhasil dibuktikan "
-                "menggunakan Backward Chaining."
+            st.subheader("Persentase Jenis Bantuan")
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric(
+                "Physical Prompt",
+                f"{persentase_physical:.2f}%"
             )
+
+            col2.metric(
+                "Gestural Prompt",
+                f"{persentase_gestural:.2f}%"
+            )
+
+            col3.metric(
+                "Verbal Prompt",
+                f"{persentase_verbal:.2f}%"
+            )
+
+            st.divider()
 
             st.subheader("Tingkat Kemandirian")
 
-            if hasil:
+            if hasil_klasifikasi:
 
-                for kode in hasil:
-                    st.info(
-                        f"{kode} - {nama_klasifikasi[kode]}"
+                for kode_hasil in hasil_klasifikasi:
+
+                    st.success(
+                        f"{kode_hasil} - "
+                        f"{keterangan_klasifikasi[kode_hasil]}"
                     )
 
             else:
 
-                st.warning(
-                    "Tidak ditemukan kategori klasifikasi."
-                )
+                st.warning("Tidak ditemukan klasifikasi.")
+
+            st.divider()
+
+            # =====================================
+            # FAKTA YANG DIPROSES
+            # =====================================
+
+            st.subheader("Fakta Aktivitas")
+
+            st.write(fakta_input)
+
+            # =====================================
+            # ATURAN YANG DIGUNAKAN
+            # =====================================
+
+            st.subheader("Aturan yang Digunakan")
+
+            if aturan_digunakan:
+
+                st.write(aturan_digunakan)
+
+            else:
+
+                st.write("Tidak ada aturan yang digunakan.")
 
         else:
 
             st.error(
-                "Tujuan tidak berhasil dibuktikan. "
-                "Tahapan aktivitas belum memenuhi aturan."
+                "Tujuan tidak dapat dibuktikan. "
+                "Periksa kembali tahapan aktivitas yang diinput."
             )
-
-        # =====================================
-        # PERSENTASE BANTUAN
-        # =====================================
-
-        st.subheader("Persentase Jenis Bantuan")
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric("Physical", f"{physical:.2f}%")
-        col2.metric("Gestural", f"{gestural:.2f}%")
-        col3.metric("Verbal", f"{verbal:.2f}%")
-
-        # =====================================
-        # FAKTA YANG DIMASUKKAN
-        # =====================================
-
-        st.subheader("Fakta yang Dimasukkan")
-
-        st.write(fakta_input)
-
-        # =====================================
-        # ATURAN YANG DIGUNAKAN
-        # =====================================
-
-        st.subheader("Aturan yang Digunakan")
-
-        if aturan_digunakan:
-
-            st.write(", ".join(aturan_digunakan))
-
-            st.write(
-                f"Jumlah aturan digunakan: "
-                f"{len(aturan_digunakan)}"
-            )
-
-        else:
-
-            st.write("Tidak ada aturan yang digunakan.")
-
-        # =====================================
-        # RINGKASAN PENGUJIAN
-        # =====================================
-
-        st.subheader("Ringkasan Pengujian")
-
-        ringkasan = pd.DataFrame({
-            "Keterangan": [
-                "Aktivitas",
-                "Status Pembuktian",
-                "Jumlah Tahapan Terisi",
-                "Jumlah Aturan Digunakan",
-                "Persentase Physical",
-                "Persentase Gestural",
-                "Persentase Verbal"
-            ],
-
-            "Hasil": [
-                nama_aktivitas,
-                "Berhasil" if berhasil else "Gagal",
-                len(fakta_input),
-                len(aturan_digunakan),
-                f"{physical:.2f}%",
-                f"{gestural:.2f}%",
-                f"{verbal:.2f}%"
-            ]
-        })
-
-        st.dataframe(
-            ringkasan,
-            use_container_width=True,
-            hide_index=True
-        )
 
 
 # =====================================
