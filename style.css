@@ -1,0 +1,40 @@
+/* Background aplikasi */
+.stApp {
+    background-color: #FFF8F0;
+}
+
+/* Judul utama */
+h1 {
+    color: #7B263A;
+    font-weight: bold;
+}
+
+/* Subjudul */
+h2, h3 {
+    color: #8B3A4A;
+}
+
+/* Tombol */
+.stButton > button {
+    background-color: #8B2635;
+    color: white;
+    border-radius: 8px;
+    border: none;
+    padding: 10px 20px;
+    font-weight: bold;
+}
+
+.stButton > button:hover {
+    background-color: #A64255;
+    color: white;
+}
+
+/* Container */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 10px;
+}
+
+/* Teks */
+p, label {
+    color: #49363A;
+}
