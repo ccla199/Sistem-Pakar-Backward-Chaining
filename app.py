@@ -105,24 +105,60 @@ data_aktivitas = {
 @st.cache_data
 def load_rules():
 
-    aturan = {
-        "Eating": pd.read_excel("Basis_Aturan_Eating.xlsx"),
-        "Drinking": pd.read_excel("Basis_Aturan_Drinking.xlsx"),
-        "Brushing Teeth": pd.read_excel("Basis_Aturan_Brushing_Teeth.xlsx"),
-        "Dressing": pd.read_excel("Basis_Aturan_Dressing.xlsx"),
-        "Taking Off Clothes": pd.read_excel("Basis_Aturan_Taking_Off_Clothes.xlsx")
+    daftar_file = {
+        "Eating": "Basis_Aturan_Eating.xlsx",
+        "Drinking": "Basis_Aturan_Drinking.xlsx",
+        "Brushing Teeth": "Basis_Aturan_Brushing_Teeth.xlsx",
+        "Dressing": "Basis_Aturan_Dressing.xlsx",
+        "Taking Off Clothes": "Basis_Aturan_Taking_Off_Clothes.xlsx"
     }
 
-    for nama in aturan:
-        aturan[nama] = aturan[nama].dropna(how="all")
-        aturan[nama].columns = aturan[nama].columns.astype(str).str.strip()
+    aturan = {}
 
-    # Penyesuaian kesimpulan aturan Z7 pada Eating
-    if "Kode Aturan" in aturan["Eating"].columns:
-        aturan["Eating"].loc[
-            aturan["Eating"]["Kode Aturan"].astype(str).str.strip() == "Z7",
+    for aktivitas, nama_file in daftar_file.items():
+
+        df = pd.read_excel(nama_file, header=1)
+
+        # Membersihkan nama kolom
+        df.columns = [
+            re.sub(r"\s+", " ", str(kolom)).strip()
+            for kolom in df.columns
+        ]
+
+        # Menghapus kolom kosong
+        df = df.loc[
+            :,
+            ~df.columns.str.contains("^Unnamed", case=False)
+        ]
+
+        df = df.dropna(how="all")
+
+        # Memastikan kolom aturan tersedia
+        kolom_wajib = [
+            "Kode Aturan",
+            "Kondisi (IF)",
             "Kesimpulan (THEN)"
-        ] = "Finished Eating = TRUE"
+        ]
+
+        kolom_hilang = [
+            kolom for kolom in kolom_wajib
+            if kolom not in df.columns
+        ]
+
+        if kolom_hilang:
+            raise ValueError(
+                f"File {nama_file} memiliki kolom yang tidak sesuai. "
+                f"Kolom terbaca: {list(df.columns)}. "
+                f"Kolom yang tidak ditemukan: {kolom_hilang}"
+            )
+
+        aturan[aktivitas] = df
+
+    # Penyesuaian aturan Z7 pada Eating
+    aturan["Eating"].loc[
+        aturan["Eating"]["Kode Aturan"].astype(str).str.strip() == "Z7",
+        "Kesimpulan (THEN)"
+    ] = "Finished Eating = TRUE"
 
     return aturan
 
@@ -220,7 +256,7 @@ def backward_chaining(tujuan, fakta_awal, basis_aturan):
 
 
 # =====================================
-# FUNGSI KLASIFIKASI KEMANDIRIAN
+# KLASIFIKASI KEMANDIRIAN
 # =====================================
 
 def klasifikasi_kemandirian(physical, gestural, verbal):
@@ -262,7 +298,8 @@ aktivitas = st.selectbox(
 )
 
 st.write(
-    "Pilih jenis bantuan yang diberikan pada setiap tahapan aktivitas."
+    "Centang tahapan yang dapat dilakukan anak. "
+    "Kemudian pilih jenis bantuan pada setiap tahapan."
 )
 
 st.divider()
@@ -295,7 +332,6 @@ for kode, nama_tahapan in data_aktivitas[aktivitas]:
     )
 
     if pilihan != "Tidak diisi":
-
         fakta_input.append(kode)
         jawaban_prompt[kode] = pilihan
 
@@ -303,7 +339,7 @@ for kode, nama_tahapan in data_aktivitas[aktivitas]:
 
 
 # =====================================
-# PROSES SISTEM PAKAR
+# PROSES KLASIFIKASI
 # =====================================
 
 if st.button("Proses Klasifikasi", use_container_width=True):
@@ -326,7 +362,9 @@ if st.button("Proses Klasifikasi", use_container_width=True):
 
         if berhasil:
 
-            st.success("Tujuan berhasil dibuktikan menggunakan Backward Chaining.")
+            st.success(
+                "Tujuan berhasil dibuktikan menggunakan Backward Chaining."
+            )
 
             # =====================================
             # MENGHITUNG PERSENTASE BANTUAN
@@ -381,6 +419,10 @@ if st.button("Proses Klasifikasi", use_container_width=True):
 
             st.divider()
 
+            # =====================================
+            # HASIL KLASIFIKASI
+            # =====================================
+
             st.subheader("Tingkat Kemandirian")
 
             if hasil_klasifikasi:
@@ -399,7 +441,7 @@ if st.button("Proses Klasifikasi", use_container_width=True):
             st.divider()
 
             # =====================================
-            # FAKTA YANG DIPROSES
+            # FAKTA AKTIVITAS
             # =====================================
 
             st.subheader("Fakta Aktivitas")
@@ -413,11 +455,8 @@ if st.button("Proses Klasifikasi", use_container_width=True):
             st.subheader("Aturan yang Digunakan")
 
             if aturan_digunakan:
-
                 st.write(aturan_digunakan)
-
             else:
-
                 st.write("Tidak ada aturan yang digunakan.")
 
         else:
