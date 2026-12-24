@@ -1,7 +1,5 @@
-
 import streamlit as st
 import pandas as pd
-import re
 
 # =====================================
 # KONFIGURASI HALAMAN
@@ -88,7 +86,7 @@ daftar_tahapan = {
 
     "Dressing": [
         ("D01", "Picking up the shirt"),
-        ("D02", "Putting the head through the shirt"),
+        ("D02", "Putting the head first through the main opening of the shirt"),
         ("D03", "Putting the arms through the sleeves"),
         ("D04", "Straightening the shirt")
     ],
@@ -242,12 +240,15 @@ def backward_chaining(tujuan, fakta_awal, basis_aturan):
 
 
 # =====================================
-# FUNGSI KLASIFIKASI
+# FUNGSI PERSENTASE BANTUAN
 # =====================================
 
 def hitung_persentase_prompt(jawaban):
 
     total = len(jawaban)
+
+    if total == 0:
+        return 0, 0, 0
 
     physical = jawaban.count("Physical") / total * 100
     gestural = jawaban.count("Gestural") / total * 100
@@ -255,6 +256,10 @@ def hitung_persentase_prompt(jawaban):
 
     return physical, gestural, verbal
 
+
+# =====================================
+# FUNGSI KLASIFIKASI
+# =====================================
 
 def klasifikasi_kemandirian(physical, gestural, verbal):
 
@@ -301,52 +306,47 @@ except Exception as e:
 # INPUT AKTIVITAS
 # =====================================
 
-st.header("Input Data Aktivitas")
+st.header("Kuesioner Aktivitas")
 
 nama_aktivitas = st.selectbox(
-    "Pilih Aktivitas",
+    "Pilih aktivitas:",
     list(daftar_tahapan.keys())
 )
 
 st.write(
-    "Centang tahapan yang dapat dilakukan anak. "
-    "Kemudian pilih jenis bantuan pada setiap tahapan."
+    "Pilih jenis bantuan yang dibutuhkan "
+    "pada setiap tahapan."
 )
 
 fakta_input = []
 jawaban_prompt = []
 
-for kode, nama in daftar_tahapan[nama_aktivitas]:
+pilihan_bantuan = [
+    "Tidak diisi",
+    "Physical",
+    "Gestural",
+    "Verbal"
+]
 
-    col1, col2 = st.columns([2, 1])
+for nomor, (kode, nama) in enumerate(
+    daftar_tahapan[nama_aktivitas], start=1
+):
 
-    with col1:
+    st.markdown(f"**{nomor}. {nama}**")
 
-        dilakukan = st.checkbox(
-            f"{kode} - {nama}",
-            key=f"tahapan_{kode}"
-        )
+    bantuan = st.radio(
+        "Jenis bantuan:",
+        pilihan_bantuan,
+        index=0,
+        key=f"bantuan_{kode}",
+        horizontal=False
+    )
 
-        if dilakukan:
-            fakta_input.append(kode)
-
-    with col2:
-
-        bantuan = st.selectbox(
-            "Jenis bantuan",
-            [
-                "Pilih bantuan",
-                "Physical",
-                "Gestural",
-                "Verbal"
-            ],
-            key=f"bantuan_{kode}"
-        )
-
+    if bantuan != "Tidak diisi":
+        fakta_input.append(kode)
         jawaban_prompt.append(bantuan)
 
-
-st.divider()
+    st.divider()
 
 
 # =====================================
@@ -359,16 +359,11 @@ if st.button(
     use_container_width=True
 ):
 
-    if not fakta_input:
+    if not jawaban_prompt:
 
         st.warning(
-            "Pilih minimal satu tahapan aktivitas."
-        )
-
-    elif "Pilih bantuan" in jawaban_prompt:
-
-        st.warning(
-            "Pilih jenis bantuan untuk seluruh tahapan."
+            "Silakan isi minimal satu jenis bantuan "
+            "pada tahapan aktivitas."
         )
 
     else:
@@ -410,6 +405,7 @@ if st.button(
                     )
 
             else:
+
                 st.warning(
                     "Tidak ditemukan kategori klasifikasi."
                 )
@@ -421,7 +417,10 @@ if st.button(
                 "Tahapan aktivitas belum memenuhi aturan."
             )
 
-        # Persentase bantuan
+        # =====================================
+        # PERSENTASE BANTUAN
+        # =====================================
+
         st.subheader("Persentase Jenis Bantuan")
 
         col1, col2, col3 = st.columns(3)
@@ -430,19 +429,23 @@ if st.button(
         col2.metric("Gestural", f"{gestural:.2f}%")
         col3.metric("Verbal", f"{verbal:.2f}%")
 
-        # Fakta
+        # =====================================
+        # FAKTA YANG DIMASUKKAN
+        # =====================================
+
         st.subheader("Fakta yang Dimasukkan")
 
         st.write(fakta_input)
 
-        # Aturan
+        # =====================================
+        # ATURAN YANG DIGUNAKAN
+        # =====================================
+
         st.subheader("Aturan yang Digunakan")
 
         if aturan_digunakan:
 
-            st.write(
-                ", ".join(aturan_digunakan)
-            )
+            st.write(", ".join(aturan_digunakan))
 
             st.write(
                 f"Jumlah aturan digunakan: "
@@ -453,14 +456,17 @@ if st.button(
 
             st.write("Tidak ada aturan yang digunakan.")
 
-        # Detail hasil
+        # =====================================
+        # RINGKASAN PENGUJIAN
+        # =====================================
+
         st.subheader("Ringkasan Pengujian")
 
         ringkasan = pd.DataFrame({
             "Keterangan": [
                 "Aktivitas",
                 "Status Pembuktian",
-                "Jumlah Tahapan Dilakukan",
+                "Jumlah Tahapan Terisi",
                 "Jumlah Aturan Digunakan",
                 "Persentase Physical",
                 "Persentase Gestural",
